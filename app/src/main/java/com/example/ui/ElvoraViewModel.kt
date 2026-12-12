@@ -726,10 +726,10 @@ class ElvoraViewModel(
     val matchedTable = uiState.value.tables.firstOrNull { it.id == info.tableId || it.tableNumber.equals(info.tableName, true) }
       ?: DiningTableEntity(
         id = info.tableId.ifBlank { "tbl_scanned_${System.currentTimeMillis()}" },
-        restaurantId = info.restaurantId.ifBlank { uiState.value.restaurant?.id ?: "rest_default" },
-        branchId = info.branchId.ifBlank { uiState.value.activeBranch?.id ?: "branch_default" },
-        tableNumber = info.tableName,
-        name = "Table ${info.tableName}",
+        restaurantId = info.restaurantId.ifBlank { uiState.value.restaurant?.id ?: "rest_elvora_kathmandu" },
+        branchId = info.branchId.ifBlank { uiState.value.activeBranch?.id ?: "br_durbar_marg" },
+        tableNumber = info.tableName.ifBlank { "1" },
+        name = if (info.tableName.isNotBlank()) "Table ${info.tableName}" else "Table 1",
         area = "Main",
         capacity = 4,
         status = TableStatus.OCCUPIED.name,

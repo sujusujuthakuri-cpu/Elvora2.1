@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.RestaurantMenu
@@ -479,6 +480,10 @@ fun ElvoraAppShell(
         val firstTable = state.tables.firstOrNull()
         if (firstTable != null) viewModel.openCustomerQrMenu(firstTable) else currentRoute = "qr"
       },
+      onOpenQrScanner = {
+        showQuickCreateSheet = false
+        viewModel.openQrScanner()
+      },
     )
   }
 
@@ -660,6 +665,7 @@ private fun ElvoraQuickCreateModal(
   onDismiss: () -> Unit,
   onNavigate: (String, OrderType?) -> Unit,
   onOpenQrMenu: () -> Unit,
+  onOpenQrScanner: () -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var query by remember { mutableStateOf("") }
@@ -669,6 +675,7 @@ private fun ElvoraQuickCreateModal(
       QuickActionSpec("Menu", "Create Dishes", Icons.Default.Restaurant, role.canManageMenu()) { onNavigate("menu", null) },
       QuickActionSpec("Menu", "Create Category", Icons.Default.RestaurantMenu, role.canManageMenu()) { onNavigate("menu", null) },
       QuickActionSpec("Menu", "QR Sub Menu", Icons.Default.QrCode2, role.canAccessPos()) { onOpenQrMenu() },
+      QuickActionSpec("Menu", "Scan Table QR", Icons.Default.QrCodeScanner, true) { onOpenQrScanner() },
       QuickActionSpec("Finance", "Add Income", Icons.Default.Receipt, role.canAccessAccounting()) { onNavigate("orders", null) },
       QuickActionSpec("Finance", "Add Expense", Icons.Default.Payments, role.canAccessAccounting()) { onNavigate("accounting", null) },
       QuickActionSpec("Finance", "Add Purchase", Icons.Default.ShoppingCart, role.canManageInventory()) { onNavigate("inventory", null) },

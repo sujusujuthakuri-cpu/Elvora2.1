@@ -9,10 +9,13 @@ import com.example.ui.theme.ElvoraColorTheme
 import com.example.util.ElvoraFormat
 import com.example.util.ElvoraOrderNotificationFormatter
 import com.example.util.ElvoraQrGenerator
+import com.example.util.ElvoraQrParser
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -106,5 +109,24 @@ class ExampleUnitTest {
 
     val ready = ElvoraOrderNotificationFormatter.formatOrderReady("ELV-4821", "Aayush Bishwas", "Table 3 (T3)")
     assertTrue(ready.title.contains("Aayush Bishwas") && ready.title.contains("Table 3 (T3)"))
+  }
+
+  @Test
+  fun `qr parser handles elvora scheme, table codes, and rejects external urls`() {
+    val table = DiningTableEntity("tbl_g1", "rest_elvora_kathmandu", "br_durbar_marg", "G1", "Garden 1", "Garden", 4)
+    val payload = ElvoraQrGenerator.tableQrPayload("rest_elvora_kathmandu", "br_durbar_marg", table)
+    val parsed = ElvoraQrParser.parse(payload)
+    assertNotNull(parsed)
+    assertEquals("rest_elvora_kathmandu", parsed?.restaurantId)
+    assertEquals("br_durbar_marg", parsed?.branchId)
+    assertEquals("tbl_g1", parsed?.tableId)
+    assertEquals("G1", parsed?.tableName)
+
+    val shortCode = ElvoraQrParser.parse("G1")
+    assertNotNull(shortCode)
+    assertEquals("G1", shortCode?.tableName)
+
+    assertNull(ElvoraQrParser.parse("https://google.com"))
+    assertNull(ElvoraQrParser.parse("WIFI:T:WPA;S:MyWifi;P:123456;;"))
   }
 }

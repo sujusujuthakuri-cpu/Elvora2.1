@@ -82,7 +82,7 @@ object ElvoraFormat {
 
 object ElvoraQrGenerator {
   fun tableQrPayload(restaurantId: String, branchId: String, table: DiningTableEntity): String {
-    return "https://elvora.app/menu?restaurant=$restaurantId&branch=$branchId&tableId=${table.id}&table=${table.tableNumber}"
+    return "elvora://menu?restaurant=$restaurantId&branch=$branchId&tableId=${table.id}&table=${table.tableNumber}"
   }
 
   fun generateQrBitmap(
@@ -117,30 +117,56 @@ data class QrPayloadInfo(
 )
 
 object ElvoraQrParser {
+  private val shortTableCodeRegex = Regex("^[A-Za-z0-9 _-]{1,20}$")
+
+  private fun parseQueryParams(rawQuery: String?): Map<String, String> {
+    if (rawQuery.isNullOrBlank()) return emptyMap()
+    return rawQuery.split("&")
+      .mapNotNull { pair ->
+        val idx = pair.indexOf('=')
+        if (idx <= 0) null
+        else {
+          val k = java.net.URLDecoder.decode(pair.substring(0, idx), "UTF-8")
+          val v = java.net.URLDecoder.decode(pair.substring(idx + 1), "UTF-8")
+          k to v
+        }
+      }
+      .toMap()
+  }
+
   fun parse(payload: String): QrPayloadInfo? {
     val trimmed = payload.trim()
+    if (trimmed.isBlank()) return null
     return try {
-      if (trimmed.startsWith("elvora://menu") ||
-        trimmed.startsWith("http://elvora.app/menu") ||
-        trimmed.startsWith("https://elvora.app/menu") ||
-        trimmed.contains("elvora.app/menu") ||
-        trimmed.contains("restaurant=") && trimmed.contains("table=")
+      val lower = trimmed.lowercase()
+      if (lower.startsWith("elvora://") ||
+        lower.contains("elvora.app/menu") ||
+        (lower.contains("restaurant=") && (lower.contains("table=") || lower.contains("tableid=")))
       ) {
-        val uri = android.net.Uri.parse(trimmed)
-        val rest = uri.getQueryParameter("restaurant") ?: ""
-        val branch = uri.getQueryParameter("branch") ?: ""
-        val tableId = uri.getQueryParameter("tableId") ?: ""
-        val table = uri.getQueryParameter("table") ?: "Table"
-        QrPayloadInfo(rest, branch, tableId, table)
-      } else if (trimmed.startsWith("TABLE:")) {
+        val rawQuery = trimmed.substringAfter('?', "")
+        val params = if (rawQuery.isNotBlank()) {
+          parseQueryParams(rawQuery)
+        } else {
+          val uri = java.net.URI.create(trimmed)
+          parseQueryParams(uri.rawQuery)
+        }
+        val rest = params["restaurant"].orEmpty()
+        val branch = params["branch"].orEmpty()
+        val tableId = params["tableId"].orEmpty()
+        val table = params["table"]?.ifBlank { null } ?: "Table"
+        if (rest.isBlank() && tableId.isBlank() && table == "Table") null
+        else QrPayloadInfo(rest, branch, tableId, table)
+      } else if (trimmed.startsWith("TABLE:", ignoreCase = true)) {
         val parts = trimmed.split(":")
         if (parts.size >= 3) {
           QrPayloadInfo(parts[1], parts[2], parts.getOrNull(3) ?: "", parts.getOrNull(4) ?: parts[1])
         } else null
-      } else {
+      } else if (shortTableCodeRegex.matches(trimmed)) {
         QrPayloadInfo("", "", trimmed, trimmed)
+      } else {
+        null
       }
-    } catch (e: Exception) {
+    } catch (_: Exception) {
       null
     }
   }
@@ -148,12 +174,27 @@ object ElvoraQrParser {
 
 object ElvoraQrDecoder {
   fun decodeBitmap(bitmap: Bitmap): String? {
-    val width = bitmap.width
-    val height = bitmap.height
-    val pixels = IntArray(width * height)
-    bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-    val source = com.google.zxing.RGBLuminanceSource(width, height, pixels)
-    return decodeLuminanceSource(source)
+    val maxDim = maxOf(bitmap.width, bitmap.height)
+    val working = if (maxDim > 1024) {
+      val scale = 1024f / maxDim.toFloat()
+      val targetW = (bitmap.width * scale).toInt().coerceAtLeast(1)
+      val targetH = (bitmap.height * scale).toInt().coerceAtLeast(1)
+      Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+    } else {
+      bitmap
+    }
+    return try {
+      val width = working.width
+      val height = working.height
+      val pixels = IntArray(width * height)
+      working.getPixels(pixels, 0, width, 0, 0, width, height)
+      val source = com.google.zxing.RGBLuminanceSource(width, height, pixels)
+      decodeLuminanceSource(source)
+    } finally {
+      if (working !== bitmap && !working.isRecycled) {
+        working.recycle()
+      }
+    }
   }
 
   fun decodeYuvLumaPlane(yuvBytes: ByteArray, width: Int, height: Int): String? {
@@ -167,23 +208,28 @@ object ElvoraQrDecoder {
     val reader = com.google.zxing.MultiFormatReader()
     val hints = mapOf(
       com.google.zxing.DecodeHintType.TRY_HARDER to true,
-      com.google.zxing.DecodeHintType.CHARACTER_SET to "UTF-8"
+      com.google.zxing.DecodeHintType.CHARACTER_SET to "UTF-8",
+      com.google.zxing.DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
     )
 
     try {
       val binarizer = com.google.zxing.common.HybridBinarizer(source)
       val bitmap = com.google.zxing.BinaryBitmap(binarizer)
       return reader.decode(bitmap, hints).text
-    } catch (e: Exception) {
+    } catch (_: Exception) {
       // ignore
+    } finally {
+      reader.reset()
     }
 
     try {
       val binarizer = com.google.zxing.common.GlobalHistogramBinarizer(source)
       val bitmap = com.google.zxing.BinaryBitmap(binarizer)
       return reader.decode(bitmap, hints).text
-    } catch (e: Exception) {
+    } catch (_: Exception) {
       // ignore
+    } finally {
+      reader.reset()
     }
 
     try {
@@ -191,8 +237,10 @@ object ElvoraQrDecoder {
       val binarizer = com.google.zxing.common.HybridBinarizer(inverted)
       val bitmap = com.google.zxing.BinaryBitmap(binarizer)
       return reader.decode(bitmap, hints).text
-    } catch (e: Exception) {
+    } catch (_: Exception) {
       // ignore
+    } finally {
+      reader.reset()
     }
 
     return null
@@ -443,6 +491,26 @@ object ElvoraExporter {
       page.canvas.drawText("ELVORA DIGITAL MENU QR STANDS — ${restaurant.name}", 36f, 44f, brandPaint)
       page.canvas.drawText("No dining tables configured in this branch yet.", 36f, 80f, titlePaint)
       doc.finishPage(page)
+    } else if (tables.size == 1) {
+      val table = tables.first()
+      val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
+      val canvas = page.canvas
+      val centerBrandPaint = Paint(brandPaint).apply { textAlign = Paint.Align.CENTER; textSize = 14f }
+      val centerTitlePaint = Paint(titlePaint).apply { textAlign = Paint.Align.CENTER; textSize = 26f }
+      val centerSubPaint = Paint(subPaint).apply { textAlign = Paint.Align.CENTER; textSize = 14f }
+      val qrColor = runCatching { AndroidColor.parseColor(table.qrColorHex) }.getOrDefault(AndroidColor.parseColor("#0F172A"))
+      val bmp = ElvoraQrGenerator.generateQrBitmap(
+        ElvoraQrGenerator.tableQrPayload(restaurant.id, branchId, table),
+        sizePx = 420,
+        fgColor = qrColor,
+      )
+      canvas.drawText("${restaurant.name} • DIGITAL TABLE MENU", 297.5f, 88f, centerBrandPaint)
+      canvas.drawText("${table.name} (${table.tableNumber})", 297.5f, 128f, centerTitlePaint)
+      canvas.drawText("${table.area} • ${table.capacity} seats", 297.5f, 156f, centerSubPaint)
+      canvas.drawBitmap(bmp, (595f - 420f) / 2f, 195f, null)
+      bmp.recycle()
+      canvas.drawText(table.qrTagline.take(48), 297.5f, 655f, centerTitlePaint.apply { textSize = 16f })
+      doc.finishPage(page)
     } else {
       val chunks = tables.chunked(perPage)
       chunks.forEachIndexed { idx, group ->
@@ -459,13 +527,13 @@ object ElvoraExporter {
           val qrColor = runCatching { AndroidColor.parseColor(table.qrColorHex) }.getOrDefault(AndroidColor.parseColor("#0F172A"))
           val bmp = ElvoraQrGenerator.generateQrBitmap(
             ElvoraQrGenerator.tableQrPayload(restaurant.id, branchId, table),
-            sizePx = 175,
+            sizePx = 360,
             fgColor = qrColor,
           )
           canvas.drawText("${table.name} (${table.area})", x, y + 14f, titlePaint)
-          canvas.drawBitmap(bmp, x, y + 22f, null)
+          canvas.drawBitmap(bmp, null, RectF(x, y + 22f, x + 185f, y + 207f), null)
           bmp.recycle()
-          canvas.drawText(table.qrTagline.take(36), x, y + 212f, subPaint)
+          canvas.drawText(table.qrTagline.take(36), x, y + 224f, subPaint)
         }
         doc.finishPage(page)
       }

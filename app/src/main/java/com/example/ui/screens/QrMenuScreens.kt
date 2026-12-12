@@ -1,9 +1,11 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -11,14 +13,17 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,25 +32,31 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.RestaurantMenu
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -81,8 +92,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.example.data.model.DiningTableEntity
@@ -118,6 +132,7 @@ fun QrStudioScreen(
   val restaurant = state.restaurant ?: return
   val branch = state.activeBranch ?: return
   var editingTable by remember { mutableStateOf<DiningTableEntity?>(null) }
+  var bigQrTable by remember { mutableStateOf<DiningTableEntity?>(null) }
   var isExporting by remember { mutableStateOf(false) }
 
   Column(
@@ -139,7 +154,15 @@ fun QrStudioScreen(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OutlinedButton(
+          onClick = { viewModel.openQrScanner() },
+          modifier = Modifier.testTag("qr_studio_scan_button"),
+        ) {
+          Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(Modifier.width(4.dp))
+          Text("Scan QR")
+        }
         OutlinedButton(
           enabled = !isExporting && state.tables.isNotEmpty(),
           onClick = {
@@ -194,10 +217,10 @@ fun QrStudioScreen(
     }
 
     LazyVerticalGrid(
-      columns = GridCells.Adaptive(minSize = 250.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
-      contentPadding = PaddingValues(bottom = 20.dp),
+      columns = GridCells.Adaptive(minSize = 300.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+      horizontalArrangement = Arrangement.spacedBy(14.dp),
+      contentPadding = PaddingValues(bottom = 24.dp),
       modifier = Modifier.weight(1f),
     ) {
       items(state.tables, key = { it.id }) { table ->
@@ -209,7 +232,7 @@ fun QrStudioScreen(
         }
         val qrBitmap by produceState<Bitmap?>(initialValue = null, payload, fgInt) {
           value = withContext(Dispatchers.Default) {
-            ElvoraQrGenerator.generateQrBitmap(payload, sizePx = 360, fgColor = fgInt)
+            ElvoraQrGenerator.generateQrBitmap(payload, sizePx = 720, fgColor = fgInt)
           }
         }
 
@@ -218,9 +241,9 @@ fun QrStudioScreen(
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
         ) {
           Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
               Column(modifier = Modifier.weight(1f)) {
@@ -230,23 +253,34 @@ fun QrStudioScreen(
               TextButton(onClick = { editingTable = table }) { Text("Customize") }
             }
 
-            Box(
+            Surface(
+              color = Color.White,
+              shape = RoundedCornerShape(18.dp),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
               modifier = Modifier
-                .size(170.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color.White)
-                .padding(8.dp),
-              contentAlignment = Alignment.Center,
+                .fillMaxWidth()
+                .widthIn(max = 280.dp)
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(18.dp))
+                .clickable { bigQrTable = table }
+                .testTag("qr_box_${table.id}"),
             ) {
-              val bmp = qrBitmap
-              if (bmp != null) {
-                Image(
-                  bitmap = bmp.asImageBitmap(),
-                  contentDescription = "QR Code for ${table.name}",
-                  modifier = Modifier.fillMaxSize(),
-                )
-              } else {
-                CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+              Box(
+                modifier = Modifier
+                  .fillMaxSize()
+                  .padding(14.dp),
+                contentAlignment = Alignment.Center,
+              ) {
+                val bmp = qrBitmap
+                if (bmp != null) {
+                  Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = "QR Code for ${table.name}. Tap for big QR.",
+                    modifier = Modifier.fillMaxSize(),
+                  )
+                } else {
+                  CircularProgressIndicator(modifier = Modifier.size(32.dp), strokeWidth = 3.dp)
+                }
               }
             }
 
@@ -264,6 +298,14 @@ fun QrStudioScreen(
             )
 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              OutlinedButton(
+                onClick = { bigQrTable = table },
+                modifier = Modifier.testTag("big_qr_button_${table.id}"),
+              ) {
+                Icon(Icons.Default.ZoomIn, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Big QR")
+              }
               OutlinedButton(
                 enabled = qrBitmap != null && !isExporting,
                 onClick = {
@@ -315,11 +357,208 @@ fun QrStudioScreen(
                 Spacer(Modifier.width(4.dp))
                 Text("Print")
               }
+              OutlinedButton(
+                onClick = {
+                  runCatching {
+                    val launchIntent = Intent(Intent.ACTION_VIEW, Uri.parse(payload)).apply {
+                      setPackage(context.packageName)
+                    }
+                    context.startActivity(launchIntent)
+                  }.onFailure {
+                    viewModel.handleScannedQrPayload(payload)
+                  }
+                },
+              ) {
+                Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Launch QR")
+              }
               Button(onClick = { viewModel.openCustomerQrMenu(table) }) {
                 Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("Open Menu")
               }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  bigQrTable?.let { table ->
+    val payload = remember(restaurant.id, branch.id, table.id, table.tableNumber) {
+      ElvoraQrGenerator.tableQrPayload(restaurant.id, branch.id, table)
+    }
+    val fgInt = remember(table.qrColorHex) {
+      runCatching { AndroidColor.parseColor(table.qrColorHex) }.getOrDefault(AndroidColor.parseColor("#0F172A"))
+    }
+    val bigBitmap by produceState<Bitmap?>(initialValue = null, payload, fgInt) {
+      value = withContext(Dispatchers.Default) {
+        ElvoraQrGenerator.generateQrBitmap(payload, sizePx = 1024, fgColor = fgInt)
+      }
+    }
+    Dialog(
+      onDismissRequest = { bigQrTable = null },
+      properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+      Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 6.dp,
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(16.dp)
+          .widthIn(max = 480.dp)
+          .testTag("big_qr_dialog"),
+      ) {
+        Column(
+          modifier = Modifier
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                restaurant.name,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+              )
+              Text(
+                "${table.name} (${table.tableNumber})",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+              )
+              Text(
+                "${branch.name} • ${table.area} • ${table.capacity} seats",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            IconButton(
+              onClick = { bigQrTable = null },
+              modifier = Modifier.testTag("big_qr_close_button"),
+            ) {
+              Icon(Icons.Default.Close, contentDescription = "Close Big QR preview")
+            }
+          }
+
+          BoxWithConstraints(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+          ) {
+            val qrDisplaySize = if (maxWidth < 360.dp) maxWidth else 360.dp
+            Surface(
+              color = Color.White,
+              shape = RoundedCornerShape(22.dp),
+              border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+              modifier = Modifier.size(qrDisplaySize),
+            ) {
+              Box(
+                modifier = Modifier
+                  .fillMaxSize()
+                  .padding(18.dp),
+                contentAlignment = Alignment.Center,
+              ) {
+                val bmp = bigBitmap
+                if (bmp != null) {
+                  Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = "Large scannable QR Code for ${table.name}",
+                    modifier = Modifier.fillMaxSize(),
+                  )
+                } else {
+                  CircularProgressIndicator(modifier = Modifier.size(40.dp), strokeWidth = 3.dp)
+                }
+              }
+            }
+          }
+
+          Text(
+            text = table.qrTagline,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+            textAlign = TextAlign.Center,
+          )
+          Text(
+            text = payload,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+          )
+
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            OutlinedButton(
+              enabled = bigBitmap != null && !isExporting,
+              onClick = {
+                val bmp = bigBitmap ?: return@OutlinedButton
+                isExporting = true
+                scope.launch {
+                  val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                      val pngFile = File(context.cacheDir, "QR_${table.tableNumber}_HD.png")
+                      FileOutputStream(pngFile).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                      pngFile
+                    }
+                  }
+                  isExporting = false
+                  result.onSuccess { png ->
+                    ElvoraExporter.shareFile(context, png, "image/png", "Share HD QR ${table.name}")
+                      .onFailure { viewModel.showBanner(it.message ?: "Unable to share PNG.") }
+                  }.onFailure {
+                    viewModel.showBanner(it.message ?: "Failed to export PNG.")
+                  }
+                }
+              },
+            ) {
+              Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(Modifier.width(4.dp))
+              Text("Share HD PNG")
+            }
+            OutlinedButton(
+              enabled = !isExporting,
+              onClick = {
+                isExporting = true
+                scope.launch {
+                  val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                      ElvoraExporter.generateBulkTableQrPdf(context, restaurant, branch.id, listOf(table))
+                    }
+                  }
+                  isExporting = false
+                  result.onSuccess { pdf ->
+                    ElvoraExporter.printPdfFile(context, pdf, "ELVORA Standee QR ${table.name}")
+                      .onFailure { viewModel.showBanner(it.message ?: "Print service unavailable.") }
+                  }.onFailure {
+                    viewModel.showBanner(it.message ?: "Failed to prepare QR print.")
+                  }
+                }
+              },
+            ) {
+              Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(Modifier.width(4.dp))
+              Text("Print Standee")
+            }
+            Button(
+              onClick = {
+                bigQrTable = null
+                viewModel.openCustomerQrMenu(table)
+              },
+            ) {
+              Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(Modifier.width(4.dp))
+              Text("Open Menu")
             }
           }
         }
@@ -398,7 +637,9 @@ fun CustomerQrMenuScreen(
   val currency = state.restaurant?.currency ?: "NPR"
   var selectedTableId by remember(table.id) { mutableStateOf(table.id) }
   val selectedTable = remember(state.tables, selectedTableId, table) {
-    state.tables.firstOrNull { it.id == selectedTableId } ?: table
+    state.tables.firstOrNull { it.id == selectedTableId }
+      ?: state.tables.firstOrNull { it.tableNumber.equals(table.tableNumber, ignoreCase = true) }
+      ?: table
   }
   var searchQuery by remember { mutableStateOf("") }
   var selectedCategoryId by remember { mutableStateOf<String?>(null) }
@@ -445,10 +686,22 @@ fun CustomerQrMenuScreen(
             }
             ElvoraLogoMark(iconSize = 30.dp)
           }
-          StatusPill(
-            text = "${selectedTable.name} (${selectedTable.tableNumber})",
-            color = MaterialTheme.colorScheme.primary,
-          )
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatusPill(
+              text = "${selectedTable.name} (${selectedTable.tableNumber})",
+              color = MaterialTheme.colorScheme.primary,
+            )
+            IconButton(
+              onClick = { viewModel.openQrScanner() },
+              modifier = Modifier.testTag("customer_menu_scan_qr_button"),
+            ) {
+              Icon(
+                Icons.Default.QrCodeScanner,
+                contentDescription = "Scan Another Table QR",
+                tint = MaterialTheme.colorScheme.primary,
+              )
+            }
+          }
         }
       }
     },

@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.aistudio.elvora.kqmztx",
+      "sha256_cert_fingerprints": [
+        "89:70:AB:56:43:AD:24:B2:3F:B3:8A:9F:3D:B2:24:D0:D1:4C:F5:05:60:BE:56:6F:34:7F:0F:A1:A0:62:65:C8"
+      ]
+    }
+  }
+]
