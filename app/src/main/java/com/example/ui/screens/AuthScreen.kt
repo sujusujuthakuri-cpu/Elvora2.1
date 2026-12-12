@@ -22,14 +22,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -170,18 +173,56 @@ fun AuthScreen(
           }
         }
 
-        // Local database notice (since Firebase cloud sync was declined)
-        Surface(
-          color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-          shape = MaterialTheme.shapes.medium,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+        // Direct Customer Table QR Menu Access
+        Card(
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+          shape = RoundedCornerShape(18.dp),
+          border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable { viewModel.openQrScanner() }
+            .testTag("auth_scan_table_qr_button"),
         ) {
-          Text(
-            text = "ELVORA Hospitality Suite (NPR Default) — Real-time sync across POS, KOT/BOT Kitchen Display, Digital QR Menu, Inventory & Accounting.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.padding(12.dp),
-          )
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+          ) {
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(46.dp),
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  Icons.Default.QrCodeScanner,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onPrimary,
+                  modifier = Modifier.size(26.dp),
+                )
+              }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Dine-In Customer? Scan Table QR",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+              )
+              Text(
+                text = "Tap here to scan QR code & browse menu immediately",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+              )
+            }
+            Icon(
+              Icons.AutoMirrored.Filled.ArrowForward,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+            )
+          }
         }
 
         // Auth mode chips

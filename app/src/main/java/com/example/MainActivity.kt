@@ -124,7 +124,12 @@ class MainActivity : ComponentActivity() {
 
   private fun extractElvoraQrDeepLink(intent: Intent?): String? {
     val data = intent?.data ?: return null
-    return if (data.scheme.equals("elvora", ignoreCase = true)) data.toString() else null
+    val scheme = data.scheme?.lowercase() ?: return null
+    if (scheme == "elvora") return data.toString()
+    if ((scheme == "https" || scheme == "http") && (data.host?.contains("elvora") == true || data.path?.contains("menu") == true)) {
+      return data.toString()
+    }
+    return null
   }
 }
 

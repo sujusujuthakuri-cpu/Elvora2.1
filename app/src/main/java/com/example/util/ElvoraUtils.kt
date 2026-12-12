@@ -82,7 +82,7 @@ object ElvoraFormat {
 
 object ElvoraQrGenerator {
   fun tableQrPayload(restaurantId: String, branchId: String, table: DiningTableEntity): String {
-    return "elvora://menu?restaurant=$restaurantId&branch=$branchId&tableId=${table.id}&table=${table.tableNumber}"
+    return "https://elvora.app/menu?restaurant=$restaurantId&branch=$branchId&tableId=${table.id}&table=${table.tableNumber}"
   }
 
   fun generateQrBitmap(
@@ -120,9 +120,14 @@ object ElvoraQrParser {
   fun parse(payload: String): QrPayloadInfo? {
     val trimmed = payload.trim()
     return try {
-      if (trimmed.startsWith("elvora://menu")) {
+      if (trimmed.startsWith("elvora://menu") ||
+        trimmed.startsWith("http://elvora.app/menu") ||
+        trimmed.startsWith("https://elvora.app/menu") ||
+        trimmed.contains("elvora.app/menu") ||
+        trimmed.contains("restaurant=") && trimmed.contains("table=")
+      ) {
         val uri = android.net.Uri.parse(trimmed)
-        val rest = uri.getQueryParameter("restaurant") ?: return null
+        val rest = uri.getQueryParameter("restaurant") ?: ""
         val branch = uri.getQueryParameter("branch") ?: ""
         val tableId = uri.getQueryParameter("tableId") ?: ""
         val table = uri.getQueryParameter("table") ?: "Table"

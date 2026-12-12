@@ -131,10 +131,19 @@ class ElvoraViewModel(
 
   private val scopeKeyFlow = combine(
     currentUserFlow,
+    customerQrSession,
     repo.activeRestaurantIdFlow,
     repo.activeBranchIdFlow,
-  ) { user, restId, branchId ->
-    if (user == null) null else Triple(user, restId ?: user.restaurantId, branchId ?: user.branchId)
+  ) { user, qrSession, restId, branchId ->
+    val resolvedRestId = qrSession?.restaurantId?.ifBlank { null }
+      ?: user?.restaurantId
+      ?: restId
+      ?: "rest_elvora_kathmandu"
+    val resolvedBranchId = qrSession?.branchId?.ifBlank { null }
+      ?: user?.branchId
+      ?: branchId
+      ?: "br_durbar_marg"
+    Triple(user, resolvedRestId, resolvedBranchId)
   }
 
   private val tenantDataFlow = scopeKeyFlow.flatMapLatest { scope ->
@@ -176,10 +185,10 @@ class ElvoraViewModel(
       val adminFlow = combine(
         repo.observeStaffLogs(restId),
         repo.observeNotifications(restId, branchId),
-        if (user.role == StaffRole.SUPER_ADMIN.name) repo.observeAllRestaurants() else flowOf(emptyList()),
-        if (user.role == StaffRole.SUPER_ADMIN.name) repo.observeAllSubscriptionPayments() else repo.observeRestaurantSubscriptionPayments(restId),
-        if (user.role == StaffRole.SUPER_ADMIN.name) repo.observeAllSupportTickets() else repo.observeRestaurantSupportTickets(restId),
-        if (user.role == StaffRole.SUPER_ADMIN.name) repo.observeAllUsers() else flowOf(emptyList()),
+        if (user?.role == StaffRole.SUPER_ADMIN.name) repo.observeAllRestaurants() else flowOf(emptyList()),
+        if (user?.role == StaffRole.SUPER_ADMIN.name) repo.observeAllSubscriptionPayments() else repo.observeRestaurantSubscriptionPayments(restId),
+        if (user?.role == StaffRole.SUPER_ADMIN.name) repo.observeAllSupportTickets() else repo.observeRestaurantSupportTickets(restId),
+        if (user?.role == StaffRole.SUPER_ADMIN.name) repo.observeAllUsers() else flowOf(emptyList()),
       ) { values ->
         @Suppress("UNCHECKED_CAST")
         TenantPart4(
@@ -450,7 +459,7 @@ class ElvoraViewModel(
   ) {
     val state = uiState.value
     val rest = state.restaurant ?: return
-    val branch = state.activeBranch ?: return
+    val branch = state.activeBranch ?: state.branches.firstOrNull() ?: return
     viewModelScope.launch {
       repo.placeOrder(
         restaurantId = rest.id,
