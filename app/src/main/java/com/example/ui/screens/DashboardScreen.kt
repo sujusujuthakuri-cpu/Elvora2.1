@@ -120,7 +120,10 @@ import com.example.ui.components.ElvoraRevenueChart
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.util.ElvoraFormat
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 
 private data class QuickLinkTile(
   val title: String,
@@ -161,12 +164,28 @@ fun DashboardScreen(
   var infoModalTitle by remember { mutableStateOf<String?>(null) }
   var infoModalBody by remember { mutableStateOf("") }
 
-  val greeting = remember {
-    when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-      in 5..11 -> "Good Morning"
-      in 12..16 -> "Good Afternoon"
-      else -> "Good Evening"
+  val nepalTimeZone = remember { TimeZone.getTimeZone("Asia/Kathmandu") }
+  var currentTimeMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+
+  androidx.compose.runtime.LaunchedEffect(Unit) {
+    while (true) {
+      currentTimeMillis = System.currentTimeMillis()
+      kotlinx.coroutines.delay(1000L)
     }
+  }
+
+  val greeting = remember(currentTimeMillis) {
+    val cal = Calendar.getInstance(nepalTimeZone).apply { timeInMillis = currentTimeMillis }
+    when (cal.get(Calendar.HOUR_OF_DAY)) {
+      in 5..11 -> "Good Morning ☀️"
+      in 12..16 -> "Good Afternoon 🌤️"
+      else -> "Good Evening 🌙"
+    }
+  }
+
+  val nepalTimeFormatted = remember(currentTimeMillis) {
+    val sdf = SimpleDateFormat("hh:mm:ss a", Locale.getDefault()).apply { timeZone = nepalTimeZone }
+    sdf.format(java.util.Date(currentTimeMillis))
   }
 
   val startOfToday = remember {
@@ -304,9 +323,10 @@ fun DashboardScreen(
         ) {
           Column(modifier = Modifier.weight(1f)) {
             Text(
-              text = greeting,
-              style = MaterialTheme.typography.bodyLarge,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              text = "$greeting • NPT $nepalTimeFormatted",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.primary,
+              fontWeight = FontWeight.SemiBold,
             )
             Text(
               text = "$userName 👋",
