@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -43,13 +44,19 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.ElvoraAppShell
 import com.example.ui.ElvoraViewModel
 import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.CustomerQrMenuScreen
+import com.example.ui.screens.QrScannerScreen
 import com.example.ui.theme.ElvoraTheme
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
+  private var pendingQrDeepLink by mutableStateOf<String?>(null)
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
+    pendingQrDeepLink = extractElvoraQrDeepLink(intent)
+
     setContent {
       val viewModel: ElvoraViewModel = viewModel(factory = ElvoraViewModel.Factory(applicationContext))
       val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -60,18 +67,45 @@ class MainActivity : ComponentActivity() {
         showSplash = false
       }
 
+      LaunchedEffect(pendingQrDeepLink) {
+        val url = pendingQrDeepLink ?: return@LaunchedEffect
+        viewModel.handleScannedQrPayload(url)
+        pendingQrDeepLink = null
+        showSplash = false
+      }
+
       ElvoraTheme(darkTheme = state.darkMode, colorTheme = state.colorTheme) {
         Box(modifier = Modifier.fillMaxSize()) {
           when {
             state.isBootstrapping -> {
               ElvoraSplashScreen(onTapContinue = {})
             }
+            state.showQrScanner -> {
+              QrScannerScreen(
+                state = state,
+                onQrDecoded = { viewModel.handleScannedQrPayload(it) },
+                onQuickSelectTable = { viewModel.openCustomerBrowseMode(it) },
+                onClose = { viewModel.closeQrScanner() },
+                onClearBanner = { viewModel.clearBanner() },
+              )
+            }
+            state.customerQrSession != null || state.qrCustomerModeTable != null -> {
+              val fallbackTable = state.customerQrSession?.table ?: state.qrCustomerModeTable ?: state.tables.firstOrNull() ?: com.example.data.model.DiningTableEntity(
+                id = "tbl_fallback", restaurantId = state.restaurant?.id ?: "", branchId = state.activeBranch?.id ?: "", tableNumber = "1", name = "Table 1", area = "Main", capacity = 4
+              )
+              CustomerQrMenuScreen(
+                table = fallbackTable,
+                state = state,
+                viewModel = viewModel,
+                onExit = { viewModel.closeCustomerQrMenu() },
+              )
+            }
             state.currentUser == null -> AuthScreen(state = state, viewModel = viewModel)
             else -> ElvoraAppShell(state = state, viewModel = viewModel)
           }
 
           AnimatedVisibility(
-            visible = showSplash && !state.isBootstrapping,
+            visible = showSplash && !state.isBootstrapping && pendingQrDeepLink == null,
             enter = fadeIn(),
             exit = fadeOut(),
           ) {
@@ -80,6 +114,17 @@ class MainActivity : ComponentActivity() {
         }
       }
     }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    extractElvoraQrDeepLink(intent)?.let { pendingQrDeepLink = it }
+  }
+
+  private fun extractElvoraQrDeepLink(intent: Intent?): String? {
+    val data = intent?.data ?: return null
+    return if (data.scheme.equals("elvora", ignoreCase = true)) data.toString() else null
   }
 }
 

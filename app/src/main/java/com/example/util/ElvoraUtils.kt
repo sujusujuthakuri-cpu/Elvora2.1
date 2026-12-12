@@ -109,6 +109,92 @@ object ElvoraQrGenerator {
   }
 }
 
+data class QrPayloadInfo(
+  val restaurantId: String,
+  val branchId: String,
+  val tableId: String,
+  val tableName: String,
+)
+
+object ElvoraQrParser {
+  fun parse(payload: String): QrPayloadInfo? {
+    val trimmed = payload.trim()
+    return try {
+      if (trimmed.startsWith("elvora://menu")) {
+        val uri = android.net.Uri.parse(trimmed)
+        val rest = uri.getQueryParameter("restaurant") ?: return null
+        val branch = uri.getQueryParameter("branch") ?: ""
+        val tableId = uri.getQueryParameter("tableId") ?: ""
+        val table = uri.getQueryParameter("table") ?: "Table"
+        QrPayloadInfo(rest, branch, tableId, table)
+      } else if (trimmed.startsWith("TABLE:")) {
+        val parts = trimmed.split(":")
+        if (parts.size >= 3) {
+          QrPayloadInfo(parts[1], parts[2], parts.getOrNull(3) ?: "", parts.getOrNull(4) ?: parts[1])
+        } else null
+      } else {
+        QrPayloadInfo("", "", trimmed, trimmed)
+      }
+    } catch (e: Exception) {
+      null
+    }
+  }
+}
+
+object ElvoraQrDecoder {
+  fun decodeBitmap(bitmap: Bitmap): String? {
+    val width = bitmap.width
+    val height = bitmap.height
+    val pixels = IntArray(width * height)
+    bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+    val source = com.google.zxing.RGBLuminanceSource(width, height, pixels)
+    return decodeLuminanceSource(source)
+  }
+
+  fun decodeYuvLumaPlane(yuvBytes: ByteArray, width: Int, height: Int): String? {
+    val source = com.google.zxing.PlanarYUVLuminanceSource(
+      yuvBytes, width, height, 0, 0, width, height, false
+    )
+    return decodeLuminanceSource(source)
+  }
+
+  private fun decodeLuminanceSource(source: com.google.zxing.LuminanceSource): String? {
+    val reader = com.google.zxing.MultiFormatReader()
+    val hints = mapOf(
+      com.google.zxing.DecodeHintType.TRY_HARDER to true,
+      com.google.zxing.DecodeHintType.CHARACTER_SET to "UTF-8"
+    )
+
+    try {
+      val binarizer = com.google.zxing.common.HybridBinarizer(source)
+      val bitmap = com.google.zxing.BinaryBitmap(binarizer)
+      return reader.decode(bitmap, hints).text
+    } catch (e: Exception) {
+      // ignore
+    }
+
+    try {
+      val binarizer = com.google.zxing.common.GlobalHistogramBinarizer(source)
+      val bitmap = com.google.zxing.BinaryBitmap(binarizer)
+      return reader.decode(bitmap, hints).text
+    } catch (e: Exception) {
+      // ignore
+    }
+
+    try {
+      val inverted = source.invert()
+      val binarizer = com.google.zxing.common.HybridBinarizer(inverted)
+      val bitmap = com.google.zxing.BinaryBitmap(binarizer)
+      return reader.decode(bitmap, hints).text
+    } catch (e: Exception) {
+      // ignore
+    }
+
+    return null
+  }
+}
+
+
 object ElvoraExporter {
   fun shareFile(context: Context, file: File, mimeType: String, chooserTitle: String): Result<Unit> = runCatching {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)

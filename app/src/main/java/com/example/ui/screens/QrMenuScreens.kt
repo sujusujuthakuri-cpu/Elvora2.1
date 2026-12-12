@@ -514,12 +514,16 @@ fun CustomerQrMenuScreen(
                     modifier = Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)),
                   )
                 }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                   Text(state.restaurant?.name ?: "ELVORA Restaurant", style = MaterialTheme.typography.headlineLarge)
                   Text(
-                    "${state.activeBranch?.name ?: ""} • ${selectedTable.name} (${selectedTable.tableNumber} • ${selectedTable.area})",
+                    "${state.activeBranch?.name ?: ""} • ${selectedTable.name} (${selectedTable.tableNumber})",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary,
+                  )
+                  StatusPill(
+                    text = "⚡ Offline-Ready • Local Storage Active",
+                    color = MaterialTheme.colorScheme.secondary,
                   )
                 }
               }

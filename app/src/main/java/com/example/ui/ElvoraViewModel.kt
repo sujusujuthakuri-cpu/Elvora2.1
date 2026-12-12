@@ -61,6 +61,12 @@ data class LiveOrderAlert(
   val timestamp: Long = System.currentTimeMillis(),
 )
 
+data class CustomerQrSession(
+  val table: DiningTableEntity?,
+  val restaurantId: String,
+  val branchId: String,
+)
+
 data class ElvoraUiState(
   val isBootstrapping: Boolean = true,
   val currentUser: UserEntity? = null,
@@ -94,6 +100,8 @@ data class ElvoraUiState(
   val bannerMessage: String? = null,
   val liveOrderAlert: LiveOrderAlert? = null,
   val qrCustomerModeTable: DiningTableEntity? = null,
+  val showQrScanner: Boolean = false,
+  val customerQrSession: CustomerQrSession? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
@@ -110,6 +118,8 @@ class ElvoraViewModel(
   private val bannerMessage = MutableStateFlow<String?>(null)
   private val liveOrderAlert = MutableStateFlow<LiveOrderAlert?>(null)
   private val qrCustomerTable = MutableStateFlow<DiningTableEntity?>(null)
+  private val showQrScanner = MutableStateFlow(false)
+  private val customerQrSession = MutableStateFlow<CustomerQrSession?>(null)
 
   init {
     viewModelScope.launch {
@@ -200,7 +210,9 @@ class ElvoraViewModel(
     },
     liveOrderAlert,
     qrCustomerTable,
-  ) { base, alert, qrTbl ->
+    showQrScanner,
+    customerQrSession,
+  ) { base, alert, qrTbl, showScan, qrSess ->
     TransientState(
       bootstrapping = base[0] as Boolean,
       authError = base[1] as String?,
@@ -208,6 +220,8 @@ class ElvoraViewModel(
       banner = base[3] as String?,
       liveOrderAlert = alert,
       qrTable = qrTbl,
+      showScanner = showScan,
+      customerQrSession = qrSess,
     )
   }
 
@@ -250,6 +264,8 @@ class ElvoraViewModel(
       bannerMessage = tr.banner,
       liveOrderAlert = tr.liveOrderAlert,
       qrCustomerModeTable = tr.qrTable,
+      showQrScanner = tr.showScanner,
+      customerQrSession = tr.customerQrSession,
     )
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ElvoraUiState())
 
@@ -659,10 +675,64 @@ class ElvoraViewModel(
 
   fun openCustomerQrMenu(table: DiningTableEntity?) {
     qrCustomerTable.value = table
+    customerQrSession.value = CustomerQrSession(
+      table = table,
+      restaurantId = table?.restaurantId ?: (uiState.value.restaurant?.id ?: ""),
+      branchId = table?.branchId ?: (uiState.value.activeBranch?.id ?: ""),
+    )
   }
 
   fun closeCustomerQrMenu() {
     qrCustomerTable.value = null
+    customerQrSession.value = null
+  }
+
+  fun openQrScanner() {
+    showQrScanner.value = true
+  }
+
+  fun closeQrScanner() {
+    showQrScanner.value = false
+  }
+
+  fun openCustomerBrowseMode(table: DiningTableEntity?) {
+    showQrScanner.value = false
+    qrCustomerTable.value = table
+    val rest = uiState.value.restaurant
+    val branch = uiState.value.activeBranch
+    customerQrSession.value = CustomerQrSession(
+      table = table,
+      restaurantId = table?.restaurantId ?: (rest?.id ?: ""),
+      branchId = table?.branchId ?: (branch?.id ?: ""),
+    )
+  }
+
+  fun handleScannedQrPayload(payload: String) {
+    val info = com.example.util.ElvoraQrParser.parse(payload)
+    if (info == null) {
+      bannerMessage.value = "Invalid ELVORA QR code or table code."
+      return
+    }
+    showQrScanner.value = false
+    val matchedTable = uiState.value.tables.firstOrNull { it.id == info.tableId || it.tableNumber.equals(info.tableName, true) }
+      ?: DiningTableEntity(
+        id = info.tableId.ifBlank { "tbl_scanned_${System.currentTimeMillis()}" },
+        restaurantId = info.restaurantId.ifBlank { uiState.value.restaurant?.id ?: "rest_default" },
+        branchId = info.branchId.ifBlank { uiState.value.activeBranch?.id ?: "branch_default" },
+        tableNumber = info.tableName,
+        name = "Table ${info.tableName}",
+        area = "Main",
+        capacity = 4,
+        status = TableStatus.OCCUPIED.name,
+      )
+
+    qrCustomerTable.value = matchedTable
+    customerQrSession.value = CustomerQrSession(
+      table = matchedTable,
+      restaurantId = matchedTable.restaurantId,
+      branchId = matchedTable.branchId,
+    )
+    bannerMessage.value = "Connected to ${matchedTable.name}"
   }
 
   // --- Inventory & Suppliers ---
@@ -960,4 +1030,6 @@ private data class TransientState(
   val banner: String?,
   val liveOrderAlert: LiveOrderAlert?,
   val qrTable: DiningTableEntity?,
+  val showScanner: Boolean,
+  val customerQrSession: CustomerQrSession?,
 )
